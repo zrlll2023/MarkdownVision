@@ -1,0 +1,45 @@
+# GitHub Automatically Generated Release Notes Configuration
+# https://docs.github.com/en/repositories/releasing-projects-on-github/automatically-generated-release-notes
+
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+      - duplicate
+      - invalid
+      - wontfix
+    authors:
+      - dependabot
+
+  categories:
+    - title: "⚠️ 破坏性变更（Breaking Changes）"
+      labels:
+        - breaking-change
+    - title: "✨ 新增功能（Added）"
+      labels:
+        - feat
+        - enhancement
+        - feature
+    - title: "🐛 问题修复（Fixed）"
+      labels:
+        - fix
+        - bug
+    - title: "⚡ 性能与体验优化（Changed / Performance）"
+      labels:
+        - perf
+        - performance
+        - refactor
+        - ux
+    - title: "🧩 拓展模块（DLC）"
+      labels:
+        - dlc
+        - extension
+    - title: "📝 文档与工程化（Docs / Chore）"
+      labels:
+        - docs
+        - documentation
+        - build
+        - chore
+    - title: "📦 其他变更（Other Changes）"
+      labels:
+        - "*"

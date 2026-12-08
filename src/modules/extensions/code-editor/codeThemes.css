@@ -1,0 +1,285 @@
+/* =========================================================
+   Extension DLC: Code Editor — Standalone Code Themes & UI
+   Scoped strictly to standalone code file editor & reader,
+   so Markdown fenced code blocks remain governed by the
+   default Markdown core module.
+   ========================================================= */
+
+/* Auto + explicit light/dark background override */
+[data-code-theme='auto'][data-code-bg='dark'] .mv-editor-host.is-code-file,
+[data-code-theme='auto'][data-code-bg='dark'] .mv-code-doc-header.is-editor-header,
+[data-code-theme='auto'][data-code-bg='dark'] .mv-code-doc-scroll.is-code-doc {
+  --code-block-bg: #181a20;
+  --code-block-header-bg: #22252e;
+  --code-block-gutter-bg: #181a20;
+  --code-block-border: #2c303c;
+  --code-block-text: #e4e7ef;
+  --code-block-line-num: #636b7e;
+  --code-block-active-line: #232630;
+  --code-block-selection: rgba(139, 92, 246, 0.28);
+  --syntax-keyword: #c792ea;
+  --syntax-string: #a6e3a1;
+  --syntax-comment: #727b8e;
+  --syntax-doc-comment: #6c8a72;
+  --syntax-number: #fab387;
+  --syntax-fn: #89b4fa;
+  --syntax-type: #f9e2af;
+  --syntax-attr: #cba6f7;
+  --syntax-meta: #e5c07b;
+  --syntax-tag: #f38ba8;
+  --syntax-builtin: #89b4fa;
+}
+
+[data-code-theme='auto'][data-code-bg='light'] .mv-editor-host.is-code-file,
+[data-code-theme='auto'][data-code-bg='light'] .mv-code-doc-header.is-editor-header,
+[data-code-theme='auto'][data-code-bg='light'] .mv-code-doc-scroll.is-code-doc {
+  --code-block-bg: #f8f9fb;
+  --code-block-header-bg: #f1f3f6;
+  --code-block-gutter-bg: #f8f9fb;
+  --code-block-border: #e4e7ec;
+  --code-block-text: #1f2328;
+  --code-block-line-num: #8c959f;
+  --code-block-active-line: rgba(79, 70, 229, 0.05);
+  --code-block-selection: rgba(79, 70, 229, 0.16);
+  --syntax-keyword: #cf222e;
+  --syntax-string: #0a3069;
+  --syntax-comment: #6e7781;
+  --syntax-doc-comment: #6e7781;
+  --syntax-number: #0550ae;
+  --syntax-fn: #8250df;
+  --syntax-type: #953800;
+  --syntax-attr: #0550ae;
+  --syntax-meta: #9a6700;
+  --syntax-tag: #116329;
+  --syntax-builtin: #8250df;
+}
+
+/* IntelliJ IDEA 2024.3 Official New UI Dark */
+[data-code-theme='idea'] .mv-editor-host.is-code-file,
+[data-code-theme='idea'] .mv-code-doc-header.is-editor-header,
+[data-code-theme='idea'] .mv-code-doc-scroll.is-code-doc,
+[data-code-theme='idea'][data-code-bg='dark'] .mv-editor-host.is-code-file,
+[data-code-theme='idea'][data-code-bg='dark'] .mv-code-doc-header.is-editor-header,
+[data-code-theme='idea'][data-code-bg='dark'] .mv-code-doc-scroll.is-code-doc {
+  --code-block-bg: #1e1f22;
+  --code-block-header-bg: #2b2d30;
+  --code-block-gutter-bg: #1e1f22;
+  --code-block-border: #2e3035;
+  --code-block-text: #bcbec4;
+  --code-block-line-num: #4e5157;
+  --code-block-active-line: #26282e;
+  --code-block-selection: rgba(33, 66, 131, 0.72);
+  --syntax-keyword: #cf8e6d;
+  --syntax-string: #6aab73;
+  --syntax-comment: #7a7e85;
+  --syntax-doc-comment: #5f826b;
+  --syntax-number: #2aacb8;
+  --syntax-fn: #56a8f5;
+  --syntax-type: #bcbec4;
+  --syntax-attr: #c77dbb;
+  --syntax-meta: #b3ae60;
+  --syntax-tag: #d5b778;
+  --syntax-builtin: #56a8f5;
+}
+
+/* IntelliJ IDEA 2024.3 Official New UI Light */
+[data-code-theme='idea'][data-code-bg='light'] .mv-editor-host.is-code-file,
+[data-code-theme='idea'][data-code-bg='light'] .mv-code-doc-header.is-editor-header,
+[data-code-theme='idea'][data-code-bg='light'] .mv-code-doc-scroll.is-code-doc {
+  --code-block-bg: #ffffff;
+  --code-block-header-bg: #f7f8fa;
+  --code-block-gutter-bg: #ffffff;
+  --code-block-border: #ebecf0;
+  --code-block-text: #080808;
+  --code-block-line-num: #aeb3c2;
+  --code-block-active-line: #f5f8fe;
+  --code-block-selection: rgba(166, 210, 255, 0.65);
+  --syntax-keyword: #0033b3;
+  --syntax-string: #067d17;
+  --syntax-comment: #8c8c8c;
+  --syntax-doc-comment: #629755;
+  --syntax-number: #1750eb;
+  --syntax-fn: #00627a;
+  --syntax-type: #000000;
+  --syntax-attr: #871094;
+  --syntax-meta: #9e880d;
+  --syntax-tag: #0033b3;
+  --syntax-builtin: #00627a;
+}
+
+/* VS Code Dark+ */
+[data-code-theme='vscode'] .mv-editor-host.is-code-file,
+[data-code-theme='vscode'] .mv-code-doc-header.is-editor-header,
+[data-code-theme='vscode'] .mv-code-doc-scroll.is-code-doc,
+[data-code-theme='vscode'][data-code-bg='dark'] .mv-editor-host.is-code-file,
+[data-code-theme='vscode'][data-code-bg='dark'] .mv-code-doc-header.is-editor-header,
+[data-code-theme='vscode'][data-code-bg='dark'] .mv-code-doc-scroll.is-code-doc {
+  --code-block-bg: #1e1e1e;
+  --code-block-header-bg: #252526;
+  --code-block-gutter-bg: #1e1e1e;
+  --code-block-border: #333333;
+  --code-block-text: #d4d4d4;
+  --code-block-line-num: #858585;
+  --code-block-active-line: #282828;
+  --code-block-selection: rgba(38, 79, 120, 0.72);
+  --syntax-keyword: #569cd6;
+  --syntax-string: #ce9178;
+  --syntax-comment: #6a9955;
+  --syntax-doc-comment: #6a9955;
+  --syntax-number: #b5cea8;
+  --syntax-fn: #dcdcaa;
+  --syntax-type: #4ec9b0;
+  --syntax-attr: #9cdcfe;
+  --syntax-meta: #c586c0;
+  --syntax-tag: #569cd6;
+  --syntax-builtin: #4ec9b0;
+}
+
+/* VS Code Light+ */
+[data-code-theme='vscode'][data-code-bg='light'] .mv-editor-host.is-code-file,
+[data-code-theme='vscode'][data-code-bg='light'] .mv-code-doc-header.is-editor-header,
+[data-code-theme='vscode'][data-code-bg='light'] .mv-code-doc-scroll.is-code-doc {
+  --code-block-bg: #ffffff;
+  --code-block-header-bg: #f3f3f3;
+  --code-block-gutter-bg: #ffffff;
+  --code-block-border: #e5e5e5;
+  --code-block-text: #1f1f1f;
+  --code-block-line-num: #6e7681;
+  --code-block-active-line: #f5f5f5;
+  --code-block-selection: rgba(173, 214, 255, 0.7);
+  --syntax-keyword: #0000ff;
+  --syntax-string: #a31515;
+  --syntax-comment: #008000;
+  --syntax-doc-comment: #008000;
+  --syntax-number: #098658;
+  --syntax-fn: #795e26;
+  --syntax-type: #267f99;
+  --syntax-attr: #001080;
+  --syntax-meta: #af00db;
+  --syntax-tag: #800000;
+  --syntax-builtin: #267f99;
+}
+
+/* PyCharm New UI Dark */
+[data-code-theme='pycharm'] .mv-editor-host.is-code-file,
+[data-code-theme='pycharm'] .mv-code-doc-header.is-editor-header,
+[data-code-theme='pycharm'] .mv-code-doc-scroll.is-code-doc,
+[data-code-theme='pycharm'][data-code-bg='dark'] .mv-editor-host.is-code-file,
+[data-code-theme='pycharm'][data-code-bg='dark'] .mv-code-doc-header.is-editor-header,
+[data-code-theme='pycharm'][data-code-bg='dark'] .mv-code-doc-scroll.is-code-doc {
+  --code-block-bg: #1e1f22;
+  --code-block-header-bg: #2b2d30;
+  --code-block-gutter-bg: #1e1f22;
+  --code-block-border: #2e3035;
+  --code-block-text: #bcbec4;
+  --code-block-line-num: #4e5157;
+  --code-block-active-line: #26282e;
+  --code-block-selection: rgba(33, 66, 131, 0.72);
+  --syntax-keyword: #cf8e6d;
+  --syntax-string: #6aab73;
+  --syntax-comment: #7a7e85;
+  --syntax-doc-comment: #5f826b;
+  --syntax-number: #2aacb8;
+  --syntax-fn: #56a8f5;
+  --syntax-type: #c77dbb;
+  --syntax-attr: #94558d;
+  --syntax-meta: #b3ae60;
+  --syntax-tag: #d5b778;
+  --syntax-builtin: #8888c6;
+}
+
+/* PyCharm New UI Light */
+[data-code-theme='pycharm'][data-code-bg='light'] .mv-editor-host.is-code-file,
+[data-code-theme='pycharm'][data-code-bg='light'] .mv-code-doc-header.is-editor-header,
+[data-code-theme='pycharm'][data-code-bg='light'] .mv-code-doc-scroll.is-code-doc {
+  --code-block-bg: #ffffff;
+  --code-block-header-bg: #f7f8fa;
+  --code-block-gutter-bg: #ffffff;
+  --code-block-border: #ebecf0;
+  --code-block-text: #080808;
+  --code-block-line-num: #aeb3c2;
+  --code-block-active-line: #f5f8fe;
+  --code-block-selection: rgba(166, 210, 255, 0.65);
+  --syntax-keyword: #0033b3;
+  --syntax-string: #067d17;
+  --syntax-comment: #8c8c8c;
+  --syntax-doc-comment: #629755;
+  --syntax-number: #1750eb;
+  --syntax-fn: #00627a;
+  --syntax-type: #871094;
+  --syntax-attr: #94558d;
+  --syntax-meta: #9e880d;
+  --syntax-tag: #0033b3;
+  --syntax-builtin: #000080;
+}
+
+/* IDE Code File Editor — 1:1 pixel & typography parity with Standalone Code Reader */
+.mv-editor-host.is-code-file .cm-editor {
+  background: var(--code-block-bg, var(--bg-code));
+  color: var(--code-block-text, var(--text-primary));
+  font-family: "JetBrains Mono", "Cascadia Code", Consolas, "Microsoft YaHei", "PingFang SC", sans-serif !important;
+  font-size: calc(var(--editor-font-size) - 1.5px);
+  line-height: 1.65;
+}
+.mv-editor-host.is-code-file .cm-scroller,
+.mv-editor-host.is-code-file .cm-content,
+.mv-editor-host.is-code-file .cm-line {
+  font-family: "JetBrains Mono", "Cascadia Code", Consolas, "Microsoft YaHei", "PingFang SC", sans-serif !important;
+  font-size: calc(var(--editor-font-size) - 1.5px);
+  line-height: 1.65;
+}
+.mv-editor-host.is-code-file .cm-scroller {
+  padding: 12px 16px 120px 0 !important;
+}
+.mv-editor-host.is-code-file .cm-gutters {
+  background: var(--code-block-gutter-bg, var(--code-block-bg, var(--bg-surface)));
+  border-right: 1px solid var(--code-block-border, var(--border-subtle));
+  color: var(--code-block-line-num, var(--syntax-comment, var(--text-muted)));
+  font-family: "JetBrains Mono", "Cascadia Code", Consolas, monospace !important;
+}
+.mv-editor-host.is-code-file .cm-lineNumbers .cm-gutterElement {
+  line-height: calc((var(--editor-font-size) - 1.5px) * 1.65);
+}
+.mv-editor-host.is-code-file .cm-activeLine {
+  background: var(--code-block-active-line, rgba(128, 128, 128, 0.11));
+}
+.mv-editor-host.is-code-file .cm-activeLineGutter {
+  background: var(--code-block-active-line, rgba(128, 128, 128, 0.11));
+  color: var(--code-block-text, var(--text-primary));
+}
+.mv-editor-host.is-code-file .cm-selectionBackground,
+.mv-editor-host.is-code-file .cm-editor.cm-focused .cm-selectionBackground {
+  background: var(--code-block-selection, var(--accent-soft)) !important;
+}
+.mv-editor-host.is-code-file .cm-content {
+  padding: 0 0 0 14px !important;
+}
+.mv-editor-host.is-code-file .cm-line {
+  padding: 0 !important;
+}
+.mv-editor-host.is-code-file .cm-ide-meta,
+.mv-editor-host.is-code-file .cm-ide-meta * {
+  color: var(--syntax-meta, #b3ae60) !important;
+}
+.mv-editor-host.is-code-file .cm-ide-fn,
+.mv-editor-host.is-code-file .cm-ide-fn * {
+  color: var(--syntax-fn, #56a8f5) !important;
+}
+
+/* Standalone Code Document Reader */
+.mv-code-doc-scroll.is-code-doc {
+  background: var(--code-block-bg, var(--bg-code));
+  color: var(--code-block-text, var(--text-primary));
+}
+.mv-code-doc-scroll.is-code-doc .mv-code-doc-header,
+.mv-code-doc-header.is-editor-header {
+  background: var(--code-block-header-bg, var(--bg-surface));
+  border-bottom-color: var(--code-block-border, var(--border-subtle));
+  color: var(--code-block-text, var(--text-secondary));
+}
+.mv-code-doc-scroll.is-code-doc .mv-copy-btn,
+.mv-code-doc-header.is-editor-header .mv-copy-btn {
+  background: transparent;
+  color: var(--code-block-text, var(--text-secondary));
+  border-color: var(--code-block-border, var(--border-color));
+}

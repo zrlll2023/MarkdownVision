@@ -1,0 +1,21 @@
+# <type>(<scope>): <subject>（不超过50字，末尾不加句号）
+#
+# 可选正文：说明修改背景、关键实现或影响范围（每行建议不超过72字符）
+#
+# 可选脚注：如 Closes #123 或 BREAKING CHANGE: ...
+#
+# --- Type 参考 ---
+# feat     新功能
+# fix      修复 Bug
+# perf     性能优化
+# refactor 代码重构（不改变外部行为）
+# style    样式或代码格式化
+# docs     文档更新
+# build    构建配置、依赖或打包脚本
+# chore    工程杂项（如 .gitignore、工具配置）
+# test     测试相关
+# revert   回滚历史提交
+#
+# --- Scope 参考 ---
+# topbar | sidebar | context-menu | editor | preview | sync | tabs
+# theme | graph | dlc-code | contracts | tauri | build | docs

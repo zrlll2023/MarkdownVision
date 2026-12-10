@@ -2353,6 +2353,11 @@ body.mv-is-tree-dragging * {
   word-wrap: break-word;
 }
 
+.mode-read .mv-markdown-body strong,
+.mode-read .mv-markdown-body b {
+  font-weight: 700;
+}
+
 .mv-markdown-body > *:first-child {
   margin-top: 0;
 }

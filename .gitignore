@@ -20,6 +20,9 @@ src-tauri/gen/schemas/
 *.dmg
 *.AppImage
 
+# Local working plans & scratch notes (kept local, never pushed to GitHub)
+docs/plan/
+
 # Runtime logs & local diagnostics
 logs/
 *.log

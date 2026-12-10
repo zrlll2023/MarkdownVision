@@ -12,7 +12,7 @@ import {
   drawSelection,
   placeholder,
 } from '@codemirror/view';
-import { Compartment, EditorState, type Text } from '@codemirror/state';
+import { Annotation, Compartment, EditorState, type Text } from '@codemirror/state';
 import {
   defaultKeymap,
   history,
@@ -55,11 +55,15 @@ import {
   moduleRegistry,
   type ExtensionFileDescriptor,
 } from '../../contracts';
-import type { DocKind, ThemeId } from '../../../types';
+import {
+  resolveActiveHeadingId,
+  resolveHeadingIdForLine,
+} from '../utils/outlineSync';
+import type { DocKind, HeadingItem, ThemeId } from '../../../types';
 
 export interface MarkdownEditorHandle {
   runFormat: (action: FormatAction) => void;
-  jumpToLine: (lineNumber: number) => void;
+  jumpToLine: (lineNumber: number, align?: 'start' | 'center') => void;
   setScrollRatio: (ratio: number) => void;
   focus: () => void;
   focusBody: () => void;
@@ -83,9 +87,12 @@ interface MarkdownEditorProps {
   workspaceDocNames: string[];
   assetsDir: string;
   theme: ThemeId;
+  headings?: HeadingItem[];
   onChange: (newContent: string) => void;
   onCursorChange?: (line: number, col: number) => void;
   onScrollSync?: (ratio: number) => void;
+  onActiveHeadingChange?: (headingId: string | null, reason: 'scroll' | 'cursor') => void;
+  onManualScrollStart?: () => void;
   onOpenWikilink: (target: string, heading?: string) => void;
   onOpenInternalAnchor: (anchor: string) => void;
   onOpenRelativeDoc: (relPath: string, heading?: string) => void;
@@ -93,6 +100,12 @@ interface MarkdownEditorProps {
   onZoomImage: (imgSrc: string) => void;
   onTitleSelectChange?: (selected: boolean) => void;
   onNotify: (msg: string, type?: 'info' | 'error' | 'success') => void;
+}
+
+const externalSyncAnnotation = Annotation.define<boolean>();
+
+function normalizeLineEndings(text: string): string {
+  return text.replace(/\r\n?/g, '\n');
 }
 
 const mvHighlightStyle = HighlightStyle.define([
@@ -212,9 +225,12 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       workspaceDocNames,
       assetsDir,
       theme,
+      headings,
       onChange,
       onCursorChange,
       onScrollSync,
+      onActiveHeadingChange,
+      onManualScrollStart,
       onOpenWikilink,
       onOpenInternalAnchor,
       onOpenRelativeDoc,
@@ -229,17 +245,27 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     const viewRef = useRef<EditorView | null>(null);
     const lineNumCompRef = useRef(new Compartment());
     const langCompRef = useRef(new Compartment());
-    const lastExternalContentRef = useRef(content);
+    const lastExternalContentRef = useRef(normalizeLineEndings(content));
     const lastDocIdRef = useRef(docId);
     const lastBodySelectRef = useRef<{ docId: string; at: number } | null>(null);
     const titleSelectedRef = useRef(false);
     const dispatchingSmartSelectRef = useRef(false);
+    const scrollSpyRafRef = useRef<number | null>(null);
+    const jumpingProgrammaticallyRef = useRef(false);
+    const pendingJumpRef = useRef<{
+      line: number;
+      align: 'start' | 'center';
+      correctionsLeft: number;
+      settleTimer: number | null;
+    } | null>(null);
     const isMarkdown = fileKind === 'markdown' && !extensionDescriptor;
 
     const callbacksRef = useRef({
       onChange,
       onCursorChange,
       onScrollSync,
+      onActiveHeadingChange,
+      onManualScrollStart,
       onOpenWikilink,
       onOpenInternalAnchor,
       onOpenRelativeDoc,
@@ -250,6 +276,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       docId,
       fileName,
       isMarkdown,
+      headings,
       docPath,
       workspaceRoot,
       workspaceDocNames,
@@ -259,6 +286,8 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       onChange,
       onCursorChange,
       onScrollSync,
+      onActiveHeadingChange,
+      onManualScrollStart,
       onOpenWikilink,
       onOpenInternalAnchor,
       onOpenRelativeDoc,
@@ -269,10 +298,117 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       docId,
       fileName,
       isMarkdown,
+      headings,
       docPath,
       workspaceRoot,
       workspaceDocNames,
       assetsDir,
+    };
+
+    const reportScrollActiveHeading = () => {
+      const view = viewRef.current;
+      const cb = callbacksRef.current.onActiveHeadingChange;
+      if (!view || !cb || !callbacksRef.current.isMarkdown) return;
+      const list = callbacksRef.current.headings;
+      if (!list || list.length === 0) {
+        cb(null, 'scroll');
+        return;
+      }
+      const scroller = view.scrollDOM;
+      const scrollerRect = scroller.getBoundingClientRect();
+      if (scrollerRect.height <= 0) return;
+      const doc = view.state.doc;
+      const docTop = view.documentTop;
+      const measured: Array<{ id: string; top: number }> = [];
+      for (const h of list) {
+        if (h.line < 1 || h.line > doc.lines) continue;
+        const block = view.lineBlockAt(doc.line(h.line).from);
+        measured.push({
+          id: h.id,
+          top: docTop + block.top - scrollerRect.top,
+        });
+      }
+      const maxScroll = scroller.scrollHeight - scroller.clientHeight;
+      const activeId = resolveActiveHeadingId(
+        measured,
+        scroller.clientHeight,
+        scroller.scrollTop,
+        maxScroll
+      );
+      cb(activeId, 'scroll');
+    };
+
+    const cancelPendingJump = () => {
+      const pj = pendingJumpRef.current;
+      if (!pj) return;
+      if (pj.settleTimer !== null) window.clearTimeout(pj.settleTimer);
+      pendingJumpRef.current = null;
+    };
+
+    const computeLineTargetTop = (
+      view: EditorView,
+      lineNum: number,
+      align: 'start' | 'center'
+    ): number => {
+      const scroller = view.scrollDOM;
+      const clamped = Math.max(1, Math.min(lineNum, view.state.doc.lines));
+      const curLine = view.state.doc.line(clamped);
+      const block = view.lineBlockAt(curLine.from);
+      const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+      let desired: number;
+      if (align === 'start') {
+        const scrollerRect = scroller.getBoundingClientRect();
+        const relTop = view.documentTop + block.top - scrollerRect.top;
+        desired = scroller.scrollTop + relTop - 20;
+      } else {
+        desired =
+          block.top - Math.max(28, (scroller.clientHeight - block.height) / 3);
+      }
+      return Math.max(0, Math.min(maxScroll, desired));
+    };
+
+    const schedulePendingJumpCheck = (delayMs = 120) => {
+      const pj = pendingJumpRef.current;
+      if (!pj) return;
+      if (pj.settleTimer !== null) window.clearTimeout(pj.settleTimer);
+      pj.settleTimer = window.setTimeout(() => {
+        const curPj = pendingJumpRef.current;
+        if (!curPj) return;
+        curPj.settleTimer = null;
+        const curView = viewRef.current;
+        if (!curView) {
+          pendingJumpRef.current = null;
+          return;
+        }
+        const curScroller = curView.scrollDOM;
+        const targetTop = computeLineTargetTop(curView, curPj.line, curPj.align);
+        if (
+          curPj.correctionsLeft > 0 &&
+          Math.abs(targetTop - curScroller.scrollTop) > 16
+        ) {
+          curPj.correctionsLeft -= 1;
+          const curLine = curView.state.doc.line(
+            Math.max(1, Math.min(curPj.line, curView.state.doc.lines))
+          );
+          curView.dispatch({
+            effects: EditorView.scrollIntoView(curLine.from, {
+              y: curPj.align === 'start' ? 'start' : 'center',
+              yMargin: curPj.align === 'start' ? 20 : 28,
+            }),
+          });
+          schedulePendingJumpCheck(220);
+        } else {
+          pendingJumpRef.current = null;
+        }
+      }, delayMs);
+    };
+
+    const scheduleScrollActiveHeading = () => {
+      if (scrollSpyRafRef.current !== null) return;
+      scrollSpyRafRef.current = window.requestAnimationFrame(() => {
+        scrollSpyRafRef.current = null;
+        reportScrollActiveHeading();
+      });
     };
 
     const setTitleSelected = (selected: boolean) => {
@@ -374,22 +510,59 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       runFormat(action: FormatAction) {
         if (viewRef.current) runFormatAction(viewRef.current, action);
       },
-      jumpToLine(lineNumber: number) {
+      jumpToLine(lineNumber: number, align: 'start' | 'center' = 'center') {
         const view = viewRef.current;
         if (!view) return;
         const clamped = Math.max(1, Math.min(lineNumber, view.state.doc.lines));
         const line = view.state.doc.line(clamped);
-        view.dispatch({
-          selection: { anchor: line.from, head: line.to },
-        });
+
+        cancelPendingJump();
+
         const scroller = view.scrollDOM;
-        const block = view.lineBlockAt(line.from);
-        const targetTop = Math.max(
-          0,
-          block.top - Math.max(28, (scroller.clientHeight - block.height) / 3)
+        const targetTop = computeLineTargetTop(view, clamped, align);
+        const distance = Math.abs(targetTop - scroller.scrollTop);
+        const isLongJump = distance > scroller.clientHeight * 1.5;
+        const isTargetInViewportDom = view.visibleRanges.some(
+          (r) => line.from >= r.from && line.from <= r.to
         );
-        scroller.scrollTo({ top: targetTop, behavior: 'smooth' });
-        view.contentDOM.focus({ preventScroll: true });
+
+        jumpingProgrammaticallyRef.current = true;
+        try {
+          // Only focus before dispatch when target line is already in DOM so the browser
+          // never resets the caret to the first virtualized line of contentDOM.
+          if (isTargetInViewportDom) {
+            view.contentDOM.focus({ preventScroll: true });
+          }
+          if (isLongJump) {
+            // For long jumps across virtualized / Live Preview blocks (Mermaid, KaTeX, tables),
+            // let CodeMirror's native scrollIntoView position the line accurately without
+            // getting aborted mid-flight by heightMap re-measurements.
+            view.dispatch({
+              selection: { anchor: line.from, head: line.to },
+              effects: EditorView.scrollIntoView(line.from, {
+                y: align === 'start' ? 'start' : 'center',
+                yMargin: align === 'start' ? 20 : 28,
+              }),
+            });
+          } else {
+            view.dispatch({
+              selection: { anchor: line.from, head: line.to },
+            });
+            scroller.scrollTo({ top: targetTop, behavior: 'smooth' });
+          }
+        } finally {
+          window.requestAnimationFrame(() => {
+            jumpingProgrammaticallyRef.current = false;
+          });
+        }
+
+        pendingJumpRef.current = {
+          line: clamped,
+          align,
+          correctionsLeft: 2,
+          settleTimer: null,
+        };
+        schedulePendingJumpCheck(isLongJump ? 180 : 240);
       },
       setScrollRatio(ratio: number) {
         const view = viewRef.current;
@@ -570,17 +743,40 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
           }
           return false;
         },
+        wheel() {
+          cancelPendingJump();
+          callbacksRef.current.onManualScrollStart?.();
+          return false;
+        },
+        touchstart() {
+          cancelPendingJump();
+          callbacksRef.current.onManualScrollStart?.();
+          return false;
+        },
+        mousedown(event, view) {
+          const rect = view.scrollDOM.getBoundingClientRect();
+          if (event.clientX >= rect.right - 16) {
+            cancelPendingJump();
+            callbacksRef.current.onManualScrollStart?.();
+          }
+          return false;
+        },
         scroll(_event, view) {
+          if (pendingJumpRef.current) {
+            schedulePendingJumpCheck(120);
+          }
           const cb = callbacksRef.current.onScrollSync;
-          if (!cb) return;
-          const scroller = view.scrollDOM;
-          const max = scroller.scrollHeight - scroller.clientHeight;
-          if (max > 0) cb(scroller.scrollTop / max);
+          if (cb) {
+            const scroller = view.scrollDOM;
+            const max = scroller.scrollHeight - scroller.clientHeight;
+            if (max > 0) cb(scroller.scrollTop / max);
+          }
+          scheduleScrollActiveHeading();
         },
       });
 
       const state = EditorState.create({
-        doc: content,
+        doc: normalizeLineEndings(content),
         extensions: [
           history(),
           drawSelection(),
@@ -605,11 +801,18 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
           pasteHandler,
           EditorView.updateListener.of((update) => {
             if (update.docChanged) {
-              lastBodySelectRef.current = null;
-              setTitleSelected(false);
-              const next = update.state.doc.toString();
-              lastExternalContentRef.current = next;
-              callbacksRef.current.onChange(next);
+              const isExternalSync =
+                update.transactions.length > 0 &&
+                update.transactions.every((tr) =>
+                  tr.annotation(externalSyncAnnotation)
+                );
+              if (!isExternalSync) {
+                lastBodySelectRef.current = null;
+                setTitleSelected(false);
+                const next = update.state.doc.toString();
+                lastExternalContentRef.current = next;
+                callbacksRef.current.onChange(next);
+              }
             }
             if (update.selectionSet && !dispatchingSmartSelectRef.current) {
               lastBodySelectRef.current = null;
@@ -622,6 +825,21 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                 line.number,
                 head - line.from + 1
               );
+              if (
+                update.selectionSet &&
+                update.view.hasFocus &&
+                !jumpingProgrammaticallyRef.current &&
+                callbacksRef.current.isMarkdown &&
+                callbacksRef.current.onActiveHeadingChange
+              ) {
+                const list = callbacksRef.current.headings;
+                if (list && list.length > 0) {
+                  callbacksRef.current.onActiveHeadingChange(
+                    resolveHeadingIdForLine(list, line.number),
+                    'cursor'
+                  );
+                }
+              }
             }
           }),
         ],
@@ -648,6 +866,11 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       });
 
       return () => {
+        if (scrollSpyRafRef.current !== null) {
+          window.cancelAnimationFrame(scrollSpyRafRef.current);
+          scrollSpyRafRef.current = null;
+        }
+        cancelPendingJump();
         view.destroy();
         viewRef.current = null;
       };
@@ -659,16 +882,24 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       const view = viewRef.current;
       if (!view) return;
       const currentText = view.state.doc.toString();
+      const normalizedContent = normalizeLineEndings(content);
       const docSwitched = lastDocIdRef.current !== docId;
-      if (docSwitched || content !== currentText) {
+      if (docSwitched || normalizedContent !== currentText) {
         const prevScrollTop = view.scrollDOM.scrollTop;
         lastDocIdRef.current = docId;
-        lastExternalContentRef.current = content;
+        lastExternalContentRef.current = normalizedContent;
         const prevSel = view.state.selection.main.head;
-        const nextAnchor = docSwitched ? 0 : Math.min(prevSel, content.length);
+        const nextAnchor = docSwitched
+          ? 0
+          : Math.min(prevSel, normalizedContent.length);
         view.dispatch({
-          changes: { from: 0, to: currentText.length, insert: content },
+          changes: {
+            from: 0,
+            to: currentText.length,
+            insert: normalizedContent,
+          },
           selection: { anchor: nextAnchor },
+          annotations: externalSyncAnnotation.of(true),
         });
         if (docSwitched) {
           view.scrollDOM.scrollTop = 0;
@@ -739,6 +970,38 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         ),
       });
     }, [showLineNumbers]);
+
+    // Re-evaluate active outline heading when doc, headings, or preview layout changes
+    useEffect(() => {
+      const view = viewRef.current;
+      if (!view || !isMarkdown) return;
+      const raf = window.requestAnimationFrame(() => {
+        const currentView = viewRef.current;
+        if (!currentView) return;
+        const list = callbacksRef.current.headings;
+        if (!list || list.length === 0) {
+          callbacksRef.current.onActiveHeadingChange?.(null, 'scroll');
+          return;
+        }
+        if (currentView.hasFocus) {
+          const head = currentView.state.selection.main.head;
+          const scrollerRect = currentView.scrollDOM.getBoundingClientRect();
+          const block = currentView.lineBlockAt(head);
+          const relTop = currentView.documentTop + block.top - scrollerRect.top;
+          if (relTop >= 0 && relTop <= scrollerRect.height) {
+            const lineNum = currentView.state.doc.lineAt(head).number;
+            callbacksRef.current.onActiveHeadingChange?.(
+              resolveHeadingIdForLine(list, lineNum),
+              'cursor'
+            );
+            return;
+          }
+        }
+        reportScrollActiveHeading();
+      });
+      return () => window.cancelAnimationFrame(raf);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [docId, headings, livePreview, isMarkdown]);
 
     // Sync Preview Context
     useEffect(() => {

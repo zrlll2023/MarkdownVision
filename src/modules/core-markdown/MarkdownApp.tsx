@@ -113,10 +113,26 @@ import { ThemedTooltip } from './components/ThemedTooltip';
 import { resolveDocumentKind } from './utils/coreFileKinds';
 import { buildStandaloneHtml } from './utils/exportHtml';
 import { validateWindowsFilename } from './utils/filenameSafety';
+import { resolveHeadingIdForLine } from './utils/outlineSync';
 import { logDiagnostic } from '../../utils/appLogger';
 import { useModuleRegistry } from '../contracts';
 
 const SETTINGS_KEY = 'mv_settings_v1';
+
+function normalizeLineEndings(text: string): string {
+  return text.replace(/\r\n?/g, '\n');
+}
+
+function detectLineEnding(text: string): '\r\n' | '\n' {
+  return text.includes('\r\n') ? '\r\n' : '\n';
+}
+
+function serializeLineEndings(text: string, eol?: '\r\n' | '\n'): string {
+  if (eol === '\r\n') {
+    return text.replace(/\r?\n/g, '\r\n');
+  }
+  return text;
+}
 const RECENT_FILES_KEY = 'mv_recent_files_v1';
 const RECENT_FOLDERS_KEY = 'mv_recent_folders_v1';
 
@@ -205,6 +221,7 @@ export const MarkdownApp: React.FC = () => {
   const [tabs, setTabs] = useState<DocumentTab[]>([]);
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
   const [cursorPos, setCursorPos] = useState({ line: 1, col: 1 });
+  const [activeHeadingId, setActiveHeadingId] = useState<string | null>(null);
 
   const [recentFiles, setRecentFiles] = useState<string[]>(() =>
     loadStringList(RECENT_FILES_KEY)
@@ -253,6 +270,12 @@ export const MarkdownApp: React.FC = () => {
   const previewRef = useRef<MarkdownPreviewHandle | null>(null);
   const previewScrollRef = useRef<HTMLDivElement | null>(null);
   const syncLockRef = useRef<'editor' | 'preview' | null>(null);
+  const headingJumpLockRef = useRef<{
+    headingId: string;
+    until: number;
+    settleTimer: number | null;
+    fallbackTimer: number | null;
+  } | null>(null);
   const untitledCounterRef = useRef(1);
   const toastTimerRef = useRef<number | null>(null);
   const tabsRef = useRef<DocumentTab[]>(tabs);
@@ -628,9 +651,112 @@ export const MarkdownApp: React.FC = () => {
     }
   }, [activeTab?.name, activeTab?.isDirty]);
 
+  // Dynamic outline active-heading sync & programmatic smooth-scroll lock
+  const clearHeadingJumpLock = useCallback(() => {
+    const lock = headingJumpLockRef.current;
+    if (!lock) return;
+    if (lock.settleTimer !== null) window.clearTimeout(lock.settleTimer);
+    if (lock.fallbackTimer !== null) window.clearTimeout(lock.fallbackTimer);
+    headingJumpLockRef.current = null;
+  }, []);
+
+  const lockActiveHeading = useCallback(
+    (headingId: string) => {
+      clearHeadingJumpLock();
+      setActiveHeadingId(headingId);
+      const fallbackTimer = window.setTimeout(() => {
+        if (headingJumpLockRef.current?.headingId === headingId) {
+          clearHeadingJumpLock();
+        }
+      }, 1500);
+      headingJumpLockRef.current = {
+        headingId,
+        until: Date.now() + 1450,
+        settleTimer: null,
+        fallbackTimer,
+      };
+    },
+    [clearHeadingJumpLock]
+  );
+
+  const handleManualScrollStart = useCallback(() => {
+    clearHeadingJumpLock();
+  }, [clearHeadingJumpLock]);
+
+  const handleEditorActiveHeading = useCallback(
+    (headingId: string | null, reason: 'scroll' | 'cursor') => {
+      if (reason === 'scroll') {
+        if (syncLockRef.current === 'preview') return;
+        const lock = headingJumpLockRef.current;
+        if (lock) {
+          if (Date.now() < lock.until) {
+            if (lock.settleTimer !== null) window.clearTimeout(lock.settleTimer);
+            lock.settleTimer = window.setTimeout(() => {
+              clearHeadingJumpLock();
+            }, 300);
+            return;
+          }
+          clearHeadingJumpLock();
+        }
+      } else {
+        const lock = headingJumpLockRef.current;
+        if (lock && headingId !== lock.headingId) {
+          clearHeadingJumpLock();
+        }
+      }
+      setActiveHeadingId((prev) => (prev === headingId ? prev : headingId));
+    },
+    [clearHeadingJumpLock]
+  );
+
+  const handlePreviewActiveHeading = useCallback(
+    (headingId: string | null) => {
+      if (syncLockRef.current === 'editor') return;
+      const lock = headingJumpLockRef.current;
+      if (lock) {
+        if (Date.now() < lock.until) {
+          if (lock.settleTimer !== null) window.clearTimeout(lock.settleTimer);
+          lock.settleTimer = window.setTimeout(() => {
+            clearHeadingJumpLock();
+          }, 140);
+          return;
+        }
+        clearHeadingJumpLock();
+      }
+      setActiveHeadingId((prev) => (prev === headingId ? prev : headingId));
+    },
+    [clearHeadingJumpLock]
+  );
+
+  useEffect(() => {
+    return () => clearHeadingJumpLock();
+  }, [clearHeadingJumpLock]);
+
+  // Reset active heading cleanly when switching tabs or when document headings change
+  useEffect(() => {
+    clearHeadingJumpLock();
+    if (headings.length === 0) {
+      setActiveHeadingId(null);
+      return;
+    }
+    setActiveHeadingId(headings[0].id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab?.id]);
+
+  useEffect(() => {
+    if (headings.length === 0) {
+      setActiveHeadingId(null);
+      return;
+    }
+    setActiveHeadingId((prev) => {
+      if (prev && headings.some((h) => h.id === prev)) return prev;
+      return headings[0].id;
+    });
+  }, [headings]);
+
   // Jump helper that works in ALL 3 modes (Live, Split, Read)!
   const executeJump = useCallback(
-    (opts: { line?: number; anchor?: string }) => {
+    (opts: { line?: number; anchor?: string; align?: 'start' | 'center' }) => {
       if (opts.anchor) {
         const decoded = (() => {
           try {
@@ -640,16 +766,22 @@ export const MarkdownApp: React.FC = () => {
           }
         })();
         const targetSlug = slugifyHeading(decoded);
-        const headingMatch = headings.find(
-          (h) =>
-            h.id.toLowerCase() === decoded.toLowerCase() ||
-            h.id.toLowerCase() === targetSlug ||
-            slugifyHeading(h.text) === targetSlug
-        );
+        const headingMatch =
+          (opts.line ? headings.find((h) => h.line === opts.line) : undefined) ??
+          headings.find(
+            (h) =>
+              h.id.toLowerCase() === decoded.toLowerCase() ||
+              h.id.toLowerCase() === targetSlug ||
+              slugifyHeading(h.text) === targetSlug
+          );
+        if (headingMatch) {
+          lockActiveHeading(headingMatch.id);
+        }
+        const jumpAlign = opts.align ?? 'start';
         if (viewMode === 'read') {
           const ok = previewRef.current?.jumpToAnchor(decoded);
           if (!ok && headingMatch) {
-            previewRef.current?.jumpToLine(headingMatch.line);
+            previewRef.current?.jumpToLine(headingMatch.line, jumpAlign);
           } else if (!ok && !headingMatch) {
             notify(
               `未在当前文档中找到目标标题「${decoded}」`,
@@ -660,7 +792,7 @@ export const MarkdownApp: React.FC = () => {
           }
         } else {
           if (headingMatch) {
-            editorRef.current?.jumpToLine(headingMatch.line);
+            editorRef.current?.jumpToLine(headingMatch.line, jumpAlign);
           } else {
             notify(
               `未在当前文档中找到目标标题「${decoded}」`,
@@ -670,22 +802,30 @@ export const MarkdownApp: React.FC = () => {
             );
           }
           if (viewMode === 'split') {
-            previewRef.current?.jumpToAnchor(decoded);
+            const ok = previewRef.current?.jumpToAnchor(decoded);
+            if (!ok && headingMatch) {
+              previewRef.current?.jumpToLine(headingMatch.line, jumpAlign);
+            }
           }
         }
         return;
       }
 
       if (opts.line && opts.line > 0) {
+        const matchedHeadingId = resolveHeadingIdForLine(headings, opts.line);
+        if (matchedHeadingId) {
+          lockActiveHeading(matchedHeadingId);
+        }
+        const jumpAlign = opts.align ?? 'center';
         if (viewMode !== 'read') {
-          editorRef.current?.jumpToLine(opts.line);
+          editorRef.current?.jumpToLine(opts.line, jumpAlign);
         }
         if (viewMode === 'read' || viewMode === 'split') {
-          previewRef.current?.jumpToLine(opts.line);
+          previewRef.current?.jumpToLine(opts.line, jumpAlign);
         }
       }
     },
-    [headings, viewMode, notify]
+    [headings, viewMode, notify, lockActiveHeading]
   );
 
   // Flush pending jumps reliably after tab switches / renders
@@ -810,14 +950,17 @@ export const MarkdownApp: React.FC = () => {
         }
 
         const fc = await readTextFile(filePath);
+        const normalizedContent = normalizeLineEndings(fc.content);
+        const eol = detectLineEnding(fc.content);
         const kindInfo = resolveDocumentKind(fc.name, registry);
         const newTab: DocumentTab = {
           id: `file-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           path: fc.path,
           name: fc.name,
-          content: fc.content,
-          savedContent: fc.content,
+          content: normalizedContent,
+          savedContent: normalizedContent,
           encoding: fc.encoding,
+          eol,
           isDirty: false,
           isTxt: kindInfo.kind !== 'markdown',
           fileKind: kindInfo.kind,
@@ -935,7 +1078,7 @@ export const MarkdownApp: React.FC = () => {
       }
       savingTabIdsRef.current.add(tab.id);
       try {
-        await writeTextFile(targetPath, tab.content);
+        await writeTextFile(targetPath, serializeLineEndings(tab.content, tab.eol));
         const stat = await getFileStat(targetPath);
         const newName = getBaseName(targetPath);
         const newKind = resolveDocumentKind(newName, registry).kind;
@@ -1018,15 +1161,20 @@ export const MarkdownApp: React.FC = () => {
         }
 
         const fc = await readTextFile(tab.path);
+        const normalizedDiskContent = normalizeLineEndings(fc.content);
+        const diskEol = detectLineEnding(fc.content);
         const latestTab = tabsRef.current.find((t) => t.id === tab.id);
         if (!latestTab || !latestTab.path) return;
 
         let outcome: 'reloaded' | 'conflict' | 'unchanged' = 'unchanged';
         if (!opts?.force && latestTab.isDirty) {
-          if (fc.content !== latestTab.savedContent && fc.content !== latestTab.content) {
+          if (
+            normalizedDiskContent !== latestTab.savedContent &&
+            normalizedDiskContent !== latestTab.content
+          ) {
             outcome = 'conflict';
           }
-        } else if (fc.content !== latestTab.content) {
+        } else if (normalizedDiskContent !== latestTab.content) {
           outcome = 'reloaded';
         }
 
@@ -1034,19 +1182,21 @@ export const MarkdownApp: React.FC = () => {
           prev.map((t) => {
             if (t.id !== tab.id || !t.path) return t;
             if (!opts?.force && t.isDirty) {
-              if (fc.content === t.savedContent) {
+              if (normalizedDiskContent === t.savedContent) {
                 return {
                   ...t,
+                  eol: diskEol,
                   diskModifiedMs: fc.modifiedMs,
                   diskSize: fc.size,
                   externalChange: null,
                 };
               }
-              if (fc.content === t.content) {
+              if (normalizedDiskContent === t.content) {
                 return {
                   ...t,
-                  savedContent: fc.content,
+                  savedContent: normalizedDiskContent,
                   encoding: fc.encoding,
+                  eol: diskEol,
                   isDirty: false,
                   diskModifiedMs: fc.modifiedMs,
                   diskSize: fc.size,
@@ -1061,9 +1211,10 @@ export const MarkdownApp: React.FC = () => {
 
             return {
               ...t,
-              content: fc.content,
-              savedContent: fc.content,
+              content: normalizedDiskContent,
+              savedContent: normalizedDiskContent,
               encoding: fc.encoding,
+              eol: diskEol,
               isDirty: false,
               diskModifiedMs: fc.modifiedMs,
               diskSize: fc.size,
@@ -1179,10 +1330,11 @@ export const MarkdownApp: React.FC = () => {
     const tabId = activeTab.id;
     const tabPath = activeTab.path;
     const tabContent = activeTab.content;
+    const tabEol = activeTab.eol;
     const timer = window.setTimeout(async () => {
       savingTabIdsRef.current.add(tabId);
       try {
-        await writeTextFile(tabPath, tabContent);
+        await writeTextFile(tabPath, serializeLineEndings(tabContent, tabEol));
         const stat = await getFileStat(tabPath);
         setTabs((prev) =>
           prev.map((t) =>
@@ -1214,6 +1366,7 @@ export const MarkdownApp: React.FC = () => {
     settings.autoSaveDelayMs,
     activeTab?.id,
     activeTab?.content,
+    activeTab?.eol,
     activeTab?.isDirty,
     activeTab?.path,
     workspaceRoot,
@@ -1256,15 +1409,17 @@ export const MarkdownApp: React.FC = () => {
 
   const createUntitledTab = useCallback(
     (initialContent = '', title?: string) => {
+      const normalizedInitial = normalizeLineEndings(initialContent);
       const num = untitledCounterRef.current++;
       const name = title || `未命名文档-${num}.md`;
       const tab: DocumentTab = {
         id: `untitled-${Date.now()}-${num}`,
         path: null,
         name,
-        content: initialContent,
-        savedContent: initialContent,
+        content: normalizedInitial,
+        savedContent: normalizedInitial,
         encoding: 'UTF-8',
+        eol: '\n',
         isDirty: false,
         isTxt: false,
         fileKind: 'markdown',
@@ -2069,9 +2224,10 @@ export const MarkdownApp: React.FC = () => {
   // Outline jump
   const handleJumpHeading = useCallback(
     (h: HeadingItem) => {
-      executeJump({ anchor: h.id, line: h.line });
+      lockActiveHeading(h.id);
+      executeJump({ anchor: h.id, line: h.line, align: 'start' });
     },
-    [executeJump]
+    [lockActiveHeading, executeJump]
   );
 
   // Inline rename from the Document Title Header
@@ -2135,7 +2291,7 @@ export const MarkdownApp: React.FC = () => {
 
   // Split-mode scroll synchronization
   const handleEditorScrollSync = useCallback((ratio: number) => {
-    if (syncLockRef.current === 'preview') return;
+    if (headingJumpLockRef.current || syncLockRef.current === 'preview') return;
     syncLockRef.current = 'editor';
     const el = previewScrollRef.current;
     if (el) {
@@ -2148,7 +2304,7 @@ export const MarkdownApp: React.FC = () => {
   }, []);
 
   const handlePreviewScrollSync = useCallback((ratio: number) => {
-    if (syncLockRef.current === 'editor') return;
+    if (headingJumpLockRef.current || syncLockRef.current === 'editor') return;
     syncLockRef.current = 'preview';
     editorRef.current?.setScrollRatio(ratio);
     window.setTimeout(() => {
@@ -3490,6 +3646,7 @@ export const MarkdownApp: React.FC = () => {
               activeDocId={activeTab?.id ?? null}
               activeFilePath={activeTab?.path ?? null}
               headings={headings}
+              activeHeadingId={activeHeadingId}
               graph={mergedGraph}
               searchFocusNonce={searchFocusNonce}
               locateSignal={locateSignal}
@@ -3719,11 +3876,14 @@ export const MarkdownApp: React.FC = () => {
                       workspaceDocNames={workspaceDocNames}
                       assetsDir={settings.assetsDir}
                       theme={settings.theme}
+                      headings={headings}
                       onChange={handleContentChange}
                       onCursorChange={(line, col) => setCursorPos({ line, col })}
                       onScrollSync={
                         viewMode === 'split' ? handleEditorScrollSync : undefined
                       }
+                      onActiveHeadingChange={handleEditorActiveHeading}
+                      onManualScrollStart={handleManualScrollStart}
                       onOpenWikilink={handleOpenWikilink}
                       onOpenInternalAnchor={handleOpenInternalAnchor}
                       onOpenRelativeDoc={handleOpenRelativeDoc}
@@ -3763,6 +3923,7 @@ export const MarkdownApp: React.FC = () => {
                       workspaceRoot={workspaceRoot}
                       theme={settings.theme}
                       settings={settings}
+                      headings={headings}
                       scrollContainerRef={previewScrollRef}
                       onUpdateSettings={updateSettings}
                       onEnterExtensionEdit={() => setViewMode('live')}
@@ -3774,6 +3935,9 @@ export const MarkdownApp: React.FC = () => {
                       onScrollSync={
                         viewMode === 'split' ? handlePreviewScrollSync : undefined
                       }
+                      onActiveHeadingChange={handlePreviewActiveHeading}
+                      onJumpLockHeading={lockActiveHeading}
+                      onManualScrollStart={handleManualScrollStart}
                       onNotify={notify}
                     />
                   </div>

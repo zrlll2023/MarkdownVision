@@ -19,10 +19,11 @@ import {
   useModuleRegistry,
   type ExtensionFileDescriptor,
 } from '../../contracts';
-import type { AppSettings, DocKind, ThemeId } from '../../../types';
+import { resolveActiveHeadingId } from '../utils/outlineSync';
+import type { AppSettings, DocKind, HeadingItem, ThemeId } from '../../../types';
 
 export interface MarkdownPreviewHandle {
-  jumpToLine: (lineNumber: number) => void;
+  jumpToLine: (lineNumber: number, align?: 'start' | 'center') => void;
   jumpToAnchor: (anchor: string) => boolean;
   selectAll: () => void;
 }
@@ -37,6 +38,7 @@ interface MarkdownPreviewProps {
   workspaceRoot: string | null;
   theme: ThemeId;
   settings: AppSettings;
+  headings?: HeadingItem[];
   scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
   onEnterExtensionEdit?: () => void;
@@ -46,6 +48,9 @@ interface MarkdownPreviewProps {
   onZoomMermaid: (svgHtml: string) => void;
   onZoomImage: (imgSrc: string) => void;
   onScrollSync?: (scrollRatio: number) => void;
+  onActiveHeadingChange?: (headingId: string | null) => void;
+  onJumpLockHeading?: (headingId: string) => void;
+  onManualScrollStart?: () => void;
   onNotify?: (msg: string, type?: 'info' | 'error' | 'success') => void;
 }
 
@@ -135,6 +140,7 @@ export const MarkdownPreview = forwardRef<MarkdownPreviewHandle, MarkdownPreview
       workspaceRoot,
       theme,
       settings,
+      headings,
       scrollContainerRef,
       onUpdateSettings,
       onEnterExtensionEdit,
@@ -144,6 +150,9 @@ export const MarkdownPreview = forwardRef<MarkdownPreviewHandle, MarkdownPreview
       onZoomMermaid,
       onZoomImage,
       onScrollSync,
+      onActiveHeadingChange,
+      onJumpLockHeading,
+      onManualScrollStart,
       onNotify,
     },
     ref
@@ -155,6 +164,7 @@ export const MarkdownPreview = forwardRef<MarkdownPreviewHandle, MarkdownPreview
     const innerRef = useRef<HTMLDivElement | null>(null);
     const bodyRef = useRef<HTMLDivElement | null>(null);
     const lastBodySelectAtRef = useRef<number>(0);
+    const scrollSpyRafRef = useRef<number | null>(null);
     const [titleSelected, setTitleSelected] = useState(false);
 
     useEffect(() => {
@@ -174,6 +184,92 @@ export const MarkdownPreview = forwardRef<MarkdownPreviewHandle, MarkdownPreview
       if (!isMarkdown) return null;
       return renderMarkdownToHtml(content);
     }, [content, isMarkdown]);
+
+    const reportActiveHeading = useCallback(() => {
+      if (!isMarkdown || !onActiveHeadingChange) return;
+      const container = containerRef.current;
+      const body = bodyRef.current;
+      if (!container || !body || !headings || headings.length === 0) {
+        onActiveHeadingChange(null);
+        return;
+      }
+      const containerRect = container.getBoundingClientRect();
+      if (containerRect.height <= 0) return;
+
+      const headingEls = Array.from(
+        body.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6')
+      );
+      const byLine = new Map<number, HTMLElement>();
+      const byId = new Map<string, HTMLElement>();
+      for (const el of headingEls) {
+        const ln = Number(el.getAttribute('data-line'));
+        if (ln > 0 && !byLine.has(ln)) byLine.set(ln, el);
+        if (el.id && !byId.has(el.id)) byId.set(el.id, el);
+      }
+
+      const measured: Array<{ id: string; top: number }> = [];
+      for (const h of headings) {
+        const el = byLine.get(h.line) ?? byId.get(h.id);
+        if (!el) continue;
+        measured.push({
+          id: h.id,
+          top: el.getBoundingClientRect().top - containerRect.top,
+        });
+      }
+
+      const maxScroll = container.scrollHeight - container.clientHeight;
+      const activeId = resolveActiveHeadingId(
+        measured,
+        container.clientHeight,
+        container.scrollTop,
+        maxScroll
+      );
+      onActiveHeadingChange(activeId);
+    }, [isMarkdown, onActiveHeadingChange, containerRef, headings]);
+
+    const scheduleActiveHeadingMeasure = useCallback(() => {
+      if (scrollSpyRafRef.current !== null) return;
+      scrollSpyRafRef.current = window.requestAnimationFrame(() => {
+        scrollSpyRafRef.current = null;
+        reportActiveHeading();
+      });
+    }, [reportActiveHeading]);
+
+    useEffect(() => {
+      return () => {
+        if (scrollSpyRafRef.current !== null) {
+          window.cancelAnimationFrame(scrollSpyRafRef.current);
+          scrollSpyRafRef.current = null;
+        }
+      };
+    }, []);
+
+    useEffect(() => {
+      if (!isMarkdown || !onActiveHeadingChange) return;
+      const raf = window.requestAnimationFrame(() => reportActiveHeading());
+      const body = bodyRef.current;
+      const container = containerRef.current;
+      const ro = new ResizeObserver(() => scheduleActiveHeadingMeasure());
+      if (body) ro.observe(body);
+      if (container) ro.observe(container);
+      return () => {
+        window.cancelAnimationFrame(raf);
+        ro.disconnect();
+      };
+    }, [
+      rendered,
+      headings,
+      fmCollapsed,
+      isMarkdown,
+      theme,
+      settings.fontSize,
+      settings.lineHeight,
+      settings.contentMaxWidth,
+      onActiveHeadingChange,
+      reportActiveHeading,
+      scheduleActiveHeadingMeasure,
+      containerRef,
+    ]);
 
     const measureGutterMarkers = useCallback(() => {
       if (!isMarkdown || !showLineNumbers) {
@@ -328,7 +424,7 @@ export const MarkdownPreview = forwardRef<MarkdownPreviewHandle, MarkdownPreview
     }, [content, isMarkdown, extensionDescriptor]);
 
     useImperativeHandle(ref, () => ({
-      jumpToLine(lineNumber: number) {
+      jumpToLine(lineNumber: number, align: 'start' | 'center' = 'center') {
         const container = containerRef.current;
         if (!container) return;
         if (!isMarkdown) {
@@ -336,7 +432,7 @@ export const MarkdownPreview = forwardRef<MarkdownPreviewHandle, MarkdownPreview
             `[data-code-line="${lineNumber}"]`
           );
           if (row) {
-            scrollInsideContainer(container, row, 'center');
+            scrollInsideContainer(container, row, align);
             flashElement(row);
           }
           return;
@@ -355,7 +451,7 @@ export const MarkdownPreview = forwardRef<MarkdownPreviewHandle, MarkdownPreview
         }
         if (!best && nodes.length > 0) best = nodes[0];
         if (best) {
-          scrollInsideContainer(container, best, 'center');
+          scrollInsideContainer(container, best, align, 20);
           flashElement(best);
         }
       },
@@ -432,7 +528,10 @@ export const MarkdownPreview = forwardRef<MarkdownPreviewHandle, MarkdownPreview
 
       const allImgs = Array.from(el.querySelectorAll<HTMLImageElement>('img'));
       const onImgSettled = () => {
-        if (!cancelled) measureGutterMarkers();
+        if (!cancelled) {
+          measureGutterMarkers();
+          scheduleActiveHeadingMeasure();
+        }
       };
       allImgs.forEach((img) => {
         img.addEventListener('load', onImgSettled);
@@ -470,6 +569,7 @@ export const MarkdownPreview = forwardRef<MarkdownPreviewHandle, MarkdownPreview
                 svgEl.style.height = 'auto';
               }
               measureGutterMarkers();
+              scheduleActiveHeadingMeasure();
             }
           } catch (err) {
             logDiagnostic('ERROR', 'mermaid-render', 'Mermaid 渲染失败', {
@@ -493,6 +593,13 @@ export const MarkdownPreview = forwardRef<MarkdownPreviewHandle, MarkdownPreview
     }, [rendered, docPath, workspaceRoot, themeMeta.mermaidTheme, measureGutterMarkers]);
 
     const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+      const container = containerRef.current;
+      if (container) {
+        const rect = container.getBoundingClientRect();
+        if (e.clientX >= rect.right - 16) {
+          onManualScrollStart?.();
+        }
+      }
       const target = e.target as HTMLElement;
       if (!target.classList.contains('mv-mermaid-resize-handle')) return;
       e.preventDefault();
@@ -627,6 +734,13 @@ export const MarkdownPreview = forwardRef<MarkdownPreviewHandle, MarkdownPreview
           if (rawId && bodyRef.current && containerRef.current) {
             const dest = findAnchorElement(bodyRef.current, rawId);
             if (dest) {
+              if (headings && headings.length > 0 && onJumpLockHeading) {
+                const destLine = Number(dest.getAttribute('data-line'));
+                const matched =
+                  headings.find((h) => destLine > 0 && h.line === destLine) ??
+                  headings.find((h) => h.id === dest.id);
+                if (matched) onJumpLockHeading(matched.id);
+              }
               scrollInsideContainer(containerRef.current, dest, 'start', 20);
               flashElement(dest);
             } else {
@@ -652,12 +766,15 @@ export const MarkdownPreview = forwardRef<MarkdownPreviewHandle, MarkdownPreview
     };
 
     const handleScroll = () => {
-      if (!onScrollSync || !containerRef.current) return;
+      if (!containerRef.current) return;
       const el = containerRef.current;
-      const maxScroll = el.scrollHeight - el.clientHeight;
-      if (maxScroll > 0) {
-        onScrollSync(el.scrollTop / maxScroll);
+      if (onScrollSync) {
+        const maxScroll = el.scrollHeight - el.clientHeight;
+        if (maxScroll > 0) {
+          onScrollSync(el.scrollTop / maxScroll);
+        }
       }
+      scheduleActiveHeadingMeasure();
     };
 
     // 1. 优先委托给已启用的拓展模块阅读器（如 code-editor 的独立代码文件阅读器）
@@ -738,6 +855,8 @@ export const MarkdownPreview = forwardRef<MarkdownPreviewHandle, MarkdownPreview
         className="mv-preview-scroll mv-md-preview-scroll"
         ref={containerRef}
         onScroll={handleScroll}
+        onWheel={() => onManualScrollStart?.()}
+        onTouchStart={() => onManualScrollStart?.()}
         onClick={handleClick}
         onMouseDown={handleMouseDown}
       >

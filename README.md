@@ -120,5 +120,6 @@ update-exe.bat
 | [CONTRIBUTING.md](./CONTRIBUTING.md) | 分支管理策略、开发提交流程、代码与样式红线规范 |
 | [docs/COMMIT_CONVENTION.md](./docs/COMMIT_CONVENTION.md) | Git Commit 提交格式规范（含类型、作用域、示例与 `.gitmessage` 模板启用方法） |
 | [docs/DEVELOPMENT.md](./docs/DEVELOPMENT.md) | 本地开发调试、新增 Tauri Command 步骤、关键工程避坑清单与日志排查 |
+| [docs/PLAN_TEMPLATE.md](./docs/PLAN_TEMPLATE.md) | 开发与重构执行计划书标准模板（本地计划存放于 `docs/plan/`，不入库） |
 | [docs/RELEASE.md](./docs/RELEASE.md) | 语义化版本号同步、发版回归测试清单、打包与 GitHub Releases 发布流程 |
 | [CHANGELOG.md](./CHANGELOG.md) | 项目版本变更历史记录 |

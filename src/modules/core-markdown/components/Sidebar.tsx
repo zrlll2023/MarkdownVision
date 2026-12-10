@@ -1,4 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { createPortal } from 'react-dom';
 import {
   Check,
@@ -54,6 +61,7 @@ interface SidebarProps {
   activeDocId: string | null;
   activeFilePath: string | null;
   headings: HeadingItem[];
+  activeHeadingId: string | null;
   graph: WorkspaceGraph;
   searchFocusNonce: number;
   locateSignal: SidebarLocateSignal | null;
@@ -125,6 +133,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   activeDocId,
   activeFilePath,
   headings,
+  activeHeadingId,
   graph,
   searchFocusNonce,
   locateSignal,
@@ -169,6 +178,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const hoverExpandTimerRef = useRef<{ key: string; timer: number } | null>(null);
 
   const treeScrollRef = useRef<HTMLDivElement | null>(null);
+  const outlineScrollRef = useRef<HTMLDivElement | null>(null);
+  const outlineListRef = useRef<HTMLDivElement | null>(null);
+  const outlineRowRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const [outlineIndicator, setOutlineIndicator] = useState<{
+    top: number;
+    height: number;
+    visible: boolean;
+  }>({ top: 0, height: 0, visible: false });
   const highlightTimerRef = useRef<number | null>(null);
   const lastHandledLocateNonceRef = useRef<number>(0);
   const onLocateNotFoundRef = useRef(onLocateNotFound);
@@ -320,6 +337,81 @@ export const Sidebar: React.FC<SidebarProps> = ({
       setTimeout(() => searchInputRef.current?.focus(), 30);
     }
   }, [searchFocusNonce, activeTab]);
+
+  // Compute active outline index & ancestor heading chain for hierarchical highlight
+  const activeHeadingIndex = useMemo(() => {
+    if (!activeHeadingId || headings.length === 0) return -1;
+    return headings.findIndex((h) => h.id === activeHeadingId);
+  }, [activeHeadingId, headings]);
+
+  const activeAncestorIds = useMemo(() => {
+    const ancestors = new Set<string>();
+    if (activeHeadingIndex <= 0) return ancestors;
+    let minLevel = headings[activeHeadingIndex].level;
+    for (let i = activeHeadingIndex - 1; i >= 0; i--) {
+      if (headings[i].level < minLevel) {
+        ancestors.add(headings[i].id);
+        minLevel = headings[i].level;
+        if (minLevel <= 1) break;
+      }
+    }
+    return ancestors;
+  }, [activeHeadingIndex, headings]);
+
+  const updateOutlineIndicator = useCallback(() => {
+    if (activeTab !== 'outline' || !activeHeadingId) {
+      setOutlineIndicator((prev) =>
+        prev.visible ? { ...prev, visible: false } : prev
+      );
+      return;
+    }
+    const activeBtn = outlineRowRefs.current.get(activeHeadingId);
+    if (!activeBtn) {
+      setOutlineIndicator((prev) =>
+        prev.visible ? { ...prev, visible: false } : prev
+      );
+      return;
+    }
+    const top = activeBtn.offsetTop + 5;
+    const height = Math.max(12, activeBtn.offsetHeight - 10);
+    setOutlineIndicator((prev) =>
+      prev.visible && prev.top === top && prev.height === height
+        ? prev
+        : { top, height, visible: true }
+    );
+  }, [activeTab, activeHeadingId]);
+
+  useLayoutEffect(() => {
+    updateOutlineIndicator();
+    if (activeTab !== 'outline') return;
+    const listEl = outlineListRef.current;
+    if (!listEl) return;
+    const ro = new ResizeObserver(() => updateOutlineIndicator());
+    ro.observe(listEl);
+    return () => ro.disconnect();
+  }, [activeTab, activeHeadingId, headings, updateOutlineIndicator]);
+
+  // Auto-scroll active outline item into view inside the outline container
+  useEffect(() => {
+    if (activeTab !== 'outline' || !activeHeadingId) return;
+    const container = outlineScrollRef.current;
+    const activeBtn = outlineRowRefs.current.get(activeHeadingId);
+    if (!container || !activeBtn) return;
+
+    const cRect = container.getBoundingClientRect();
+    const rRect = activeBtn.getBoundingClientRect();
+    const margin = 28;
+    if (rRect.top < cRect.top + margin || rRect.bottom > cRect.bottom - margin) {
+      const nextTop =
+        container.scrollTop +
+        (rRect.top - cRect.top) -
+        (container.clientHeight - rRect.height) / 2;
+      container.scrollTo({
+        top: Math.max(0, nextTop),
+        behavior: 'smooth',
+      });
+    }
+  }, [activeTab, activeHeadingId, headings]);
 
   // Debounced workspace full-text search
   useEffect(() => {
@@ -1434,22 +1526,52 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="mv-sidebar-pane">
           <div className="mv-pane-header">
             <span className="mv-pane-title">文档大纲 ({headings.length})</span>
+            {activeHeadingIndex >= 0 && headings.length > 0 && (
+              <span
+                className="mv-outline-progress"
+                title={`当前定位：第 ${activeHeadingIndex + 1} / ${headings.length} 个标题`}
+              >
+                {activeHeadingIndex + 1} / {headings.length}
+              </span>
+            )}
           </div>
-          <div className="mv-tree-scroll">
+          <div className="mv-tree-scroll mv-outline-scroll" ref={outlineScrollRef}>
             {headings.length > 0 ? (
-              headings.map((h) => (
-                <button
-                  key={`${h.id}-${h.line}`}
-                  type="button"
-                  className={`mv-outline-row mv-outline-l${h.level}`}
-                  style={{ paddingLeft: `${12 + (h.level - 1) * 14}px` }}
-                  onClick={() => onJumpHeading(h)}
-                  title={h.text}
-                >
-                  <span className="mv-outline-dot" />
-                  <span className="mv-outline-text">{h.text}</span>
-                </button>
-              ))
+              <div className="mv-outline-list" ref={outlineListRef}>
+                <div
+                  className={`mv-outline-indicator ${outlineIndicator.visible ? 'is-visible' : ''}`}
+                  style={{
+                    transform: `translateY(${outlineIndicator.top}px)`,
+                    height: `${outlineIndicator.height}px`,
+                  }}
+                  aria-hidden="true"
+                />
+                {headings.map((h) => {
+                  const isActive = h.id === activeHeadingId;
+                  const isAncestor = !isActive && activeAncestorIds.has(h.id);
+                  return (
+                    <button
+                      key={`${h.id}-${h.line}`}
+                      ref={(el) => {
+                        if (el) outlineRowRefs.current.set(h.id, el);
+                        else outlineRowRefs.current.delete(h.id);
+                      }}
+                      type="button"
+                      data-heading-id={h.id}
+                      aria-current={isActive ? 'location' : undefined}
+                      className={`mv-outline-row mv-outline-l${h.level} ${
+                        isActive ? 'is-active' : ''
+                      } ${isAncestor ? 'is-active-ancestor' : ''}`}
+                      style={{ paddingLeft: `${16 + (h.level - 1) * 14}px` }}
+                      onClick={() => onJumpHeading(h)}
+                      title={h.text}
+                    >
+                      <span className="mv-outline-dot" />
+                      <span className="mv-outline-text">{h.text}</span>
+                    </button>
+                  );
+                })}
+              </div>
             ) : (
               <div className="mv-empty-hint">当前文档暂无标题（使用 # 创建标题）</div>
             )}

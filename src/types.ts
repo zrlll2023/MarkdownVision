@@ -103,6 +103,8 @@ export interface DocumentTab {
   content: string;
   savedContent: string;
   encoding: string;
+  /** 原始文件换行符风格（内部统一使用 LF，保存时按原始风格写回） */
+  eol?: '\r\n' | '\n';
   isDirty: boolean;
   isTxt: boolean;
   fileKind: DocKind;

@@ -2387,6 +2387,44 @@ body.mv-is-tree-dragging * {
   font-size: 1.08em;
 }
 
+.mv-markdown-body > .mv-heading-fold-hidden {
+  display: none !important;
+}
+.mv-heading-fold-toggle {
+  display: inline-grid;
+  place-items: center;
+  vertical-align: middle;
+  width: 24px;
+  height: 24px;
+  margin-inline-end: 0.3em;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.mv-heading-fold-toggle:hover,
+.mv-heading-fold-toggle:focus-visible {
+  background: var(--bg-hover);
+  color: var(--accent);
+}
+.mv-heading-fold-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.mv-heading-fold-toggle::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.mv-heading-fold-toggle[aria-expanded='false']::before {
+  transform: translateX(-2px) rotate(-45deg);
+}
+
 .mv-markdown-body p {
   margin: 0.8em 0;
 }
@@ -2840,10 +2878,13 @@ body.mv-is-tree-dragging * {
 
 .mv-recent-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
   gap: 16px;
   text-align: left;
   margin-bottom: 20px;
+}
+.mv-recent-col {
+  min-width: 0;
 }
 .mv-recent-col h4 {
   margin: 0 0 8px;
@@ -2853,6 +2894,7 @@ body.mv-is-tree-dragging * {
   text-transform: uppercase;
 }
 .mv-recent-item {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -2868,16 +2910,23 @@ body.mv-is-tree-dragging * {
 .mv-recent-item:hover {
   background: var(--bg-hover);
 }
+.mv-recent-item > svg {
+  flex: none;
+}
+.mv-recent-name,
+.mv-recent-dir {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .mv-recent-name {
   font-weight: 500;
-  flex-shrink: 0;
+  max-width: 65%;
 }
 .mv-recent-dir {
   color: var(--text-muted);
   font-size: 11.5px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .mv-welcome-footer {

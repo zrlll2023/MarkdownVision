@@ -3914,6 +3914,7 @@ export const MarkdownApp: React.FC = () => {
                   >
                     <MarkdownPreview
                       ref={previewRef}
+                      foldDocumentId={viewMode === 'read' ? activeTab.id : undefined}
                       fileName={activeTab.name}
                       content={activeTab.content}
                       fileKind={activeFileKind}

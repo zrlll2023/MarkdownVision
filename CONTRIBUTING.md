@@ -24,17 +24,10 @@
    ```bash
    npm install
    ```
-2. **在对应分支完成开发与自测**
-   - 前端快速调试：`npm run dev`
-   - 完整桌面端联调：`npm run tauri dev`
-3. **提交前必跑检查**
-   ```bash
-   # TypeScript 静态类型检查 + Vite 生产打包
-   npm run build
-
-   # 若改动了 src-tauri/ 下的 Rust 代码，同时校验 Rust 编译
-   cargo check --manifest-path src-tauri/Cargo.toml
-   ```
+2. **在对应分支完成代码与文档变更**
+   - 日常任务按 [AGENT.md](./AGENT.md) 交付，不默认运行测试、类型检查或构建。
+3. **由用户更新并验收**
+   - 关闭正在运行的 exe，运行根目录 `update-exe.bat`，用更新后的 exe 手动验收。正式发版另按 [docs/RELEASE.md](./docs/RELEASE.md) 处理。
 4. **按规范编写 Commit Message**
    - 严格遵循 [docs/COMMIT_CONVENTION.md](./docs/COMMIT_CONVENTION.md)（推荐先运行 `git config commit.template .gitmessage`）。
 5. **更新文档与变更记录**
@@ -47,7 +40,7 @@
 1. **模块化 / DLC 单向依赖红线**（详见 [ARCHITECTURE.md](./ARCHITECTURE.md)）
    - `src/modules/core-markdown/` **禁止**直接 `import` `src/modules/extensions/*`，统一通过 `src/modules/contracts` 注册中心调用。
    - `src/modules/extensions/<dlc>/` **禁止**直接 `import` `core-markdown/` 内部组件。
-   - 新增或修改 DLC 后，务必在 **设置 → 拓展模块 (DLC)** 中验证关闭该 DLC 时核心功能优雅降级、无报错。
+   - 新增或修改 DLC 后，把在 **设置 → 拓展模块 (DLC)** 中关闭该 DLC 的降级场景列入用户验收。
 2. **样式与主题兼容性**
    - 所有新增 UI 必须使用 `src/styles.css` 中定义的 CSS 变量（如 `--bg-topbar`、`--bg-surface`、`--border-color`、`--text-primary`、`--accent`、`--danger`），禁止写死纯黑/纯白文字与背景，确保 6 套内置主题均正常显示。
 3. **禁止提交构建产物与敏感文件**

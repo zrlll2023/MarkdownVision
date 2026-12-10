@@ -19,6 +19,7 @@ import {
   useModuleRegistry,
   type ExtensionFileDescriptor,
 } from '../../contracts';
+import { attachHeadingFolds } from '../utils/headingFolds';
 import { resolveActiveHeadingId } from '../utils/outlineSync';
 import type { AppSettings, DocKind, HeadingItem, ThemeId } from '../../../types';
 
@@ -29,6 +30,7 @@ export interface MarkdownPreviewHandle {
 }
 
 interface MarkdownPreviewProps {
+  foldDocumentId?: string;
   fileName: string;
   content: string;
   fileKind: DocKind;
@@ -131,6 +133,7 @@ function findAnchorElement(root: HTMLElement, rawAnchor: string): HTMLElement | 
 export const MarkdownPreview = forwardRef<MarkdownPreviewHandle, MarkdownPreviewProps>(
   (
     {
+      foldDocumentId,
       fileName,
       content,
       fileKind,
@@ -162,7 +165,8 @@ export const MarkdownPreview = forwardRef<MarkdownPreviewHandle, MarkdownPreview
     const containerRef = scrollContainerRef ?? internalRef;
     const layoutRef = useRef<HTMLDivElement | null>(null);
     const innerRef = useRef<HTMLDivElement | null>(null);
-    const bodyRef = useRef<HTMLDivElement | null>(null);
+    const bodyRef = useRef<HTMLElement | null>(null);
+    const headingFoldsRef = useRef<ReturnType<typeof attachHeadingFolds> | null>(null);
     const lastBodySelectAtRef = useRef<number>(0);
     const scrollSpyRafRef = useRef<number | null>(null);
     const [titleSelected, setTitleSelected] = useState(false);
@@ -184,6 +188,9 @@ export const MarkdownPreview = forwardRef<MarkdownPreviewHandle, MarkdownPreview
       if (!isMarkdown) return null;
       return renderMarkdownToHtml(content);
     }, [content, isMarkdown]);
+
+    // Keep the injected DOM stable across re-renders caused by layout measurements.
+    const bodyMarkup = useMemo(() => ({ __html: rendered?.html ?? '' }), [rendered]);
 
     const reportActiveHeading = useCallback(() => {
       if (!isMarkdown || !onActiveHeadingChange) return;
@@ -210,7 +217,7 @@ export const MarkdownPreview = forwardRef<MarkdownPreviewHandle, MarkdownPreview
       const measured: Array<{ id: string; top: number }> = [];
       for (const h of headings) {
         const el = byLine.get(h.line) ?? byId.get(h.id);
-        if (!el) continue;
+        if (!el || el.getClientRects().length === 0) continue;
         measured.push({
           id: h.id,
           top: el.getBoundingClientRect().top - containerRect.top,
@@ -418,6 +425,27 @@ export const MarkdownPreview = forwardRef<MarkdownPreviewHandle, MarkdownPreview
       measureGutterMarkers,
     ]);
 
+    const onFoldLayoutChangeRef = useRef(() => {});
+    useLayoutEffect(() => {
+      onFoldLayoutChangeRef.current = () => {
+        measureGutterMarkers();
+        scheduleActiveHeadingMeasure();
+      };
+    }, [measureGutterMarkers, scheduleActiveHeadingMeasure]);
+
+    useLayoutEffect(() => {
+      const body = bodyRef.current;
+      if (!body || !isMarkdown || foldDocumentId === undefined) return;
+
+      const folds = attachHeadingFolds(body, () => onFoldLayoutChangeRef.current());
+      headingFoldsRef.current = folds;
+      onFoldLayoutChangeRef.current();
+      return () => {
+        folds.dispose();
+        headingFoldsRef.current = null;
+      };
+    }, [bodyMarkup, isMarkdown, foldDocumentId]);
+
     const plainTextLines = useMemo(() => {
       if (isMarkdown || extensionDescriptor) return null;
       return content.split(/\r?\n/).map((line) => escapeHtml(line));
@@ -451,6 +479,7 @@ export const MarkdownPreview = forwardRef<MarkdownPreviewHandle, MarkdownPreview
         }
         if (!best && nodes.length > 0) best = nodes[0];
         if (best) {
+          headingFoldsRef.current?.reveal(best);
           scrollInsideContainer(container, best, align, 20);
           flashElement(best);
         }
@@ -461,6 +490,7 @@ export const MarkdownPreview = forwardRef<MarkdownPreviewHandle, MarkdownPreview
         if (!container || !body) return false;
         const dest = findAnchorElement(body, anchor);
         if (dest) {
+          headingFoldsRef.current?.reveal(dest);
           scrollInsideContainer(container, dest, 'start', 20);
           flashElement(dest);
           return true;
@@ -741,6 +771,7 @@ export const MarkdownPreview = forwardRef<MarkdownPreviewHandle, MarkdownPreview
                   headings.find((h) => h.id === dest.id);
                 if (matched) onJumpLockHeading(matched.id);
               }
+              headingFoldsRef.current?.reveal(dest);
               scrollInsideContainer(containerRef.current, dest, 'start', 20);
               flashElement(dest);
             } else {
@@ -920,7 +951,7 @@ export const MarkdownPreview = forwardRef<MarkdownPreviewHandle, MarkdownPreview
               <article
                 ref={bodyRef}
                 className="mv-markdown-body"
-                dangerouslySetInnerHTML={{ __html: rendered?.html ?? '' }}
+                dangerouslySetInnerHTML={bodyMarkup}
               />
             </div>
           </div>

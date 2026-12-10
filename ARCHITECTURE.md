@@ -45,7 +45,7 @@ flowchart LR
 | 宿主主界面与状态管理 | `src/modules/core-markdown/MarkdownApp.tsx` | 多标签页、三视图切换（Live/Split/Read）、快捷键、历史导航、通过 `useModuleRegistry()` 调用拓展模块 |
 | Markdown 渲染引擎 | `src/modules/core-markdown/engine/markdownEngine.ts` | 基于 `markdown-it`，集成 GFM、KaTeX 公式、Mermaid 图表、Callout 提示框、任务清单、双链、`[TOC]` 及 Markdown 内嵌围栏代码块高亮 |
 | 实时预览编辑器 | `src/modules/core-markdown/components/MarkdownEditor.tsx`、`editor/livePreview.ts`、`editor/commands.ts` | 基于 CodeMirror 6，提供无抖动 Live Preview、双链自动补全、图片粘贴保存与格式化快捷命令；非 Markdown 文档自动通过 `moduleRegistry.loadEditorExtensions()` 挂载拓展插件 |
-| 默认阅读器 | `src/modules/core-markdown/components/MarkdownPreview.tsx` | 优先通过 `moduleRegistry.renderDocumentViewer()` 委托给拓展阅读器；其余文档分别走纯文本阅读器或常规 Markdown 阅读器 |
+| 默认阅读器 | `src/modules/core-markdown/components/MarkdownPreview.tsx` | 优先通过 `moduleRegistry.renderDocumentViewer()` 委托给拓展阅读器；其余文档分别走纯文本阅读器或常规 Markdown 阅读器。纯阅读模式通过 `utils/headingFolds.ts` 在渲染后的正文中控制顶层章节显隐，不更改共享 Markdown 渲染器或 HTML 导出。 |
 | 外观主题（常规） | `src/modules/core-markdown/themes.ts` | 提供 6 套常规界面与 Markdown 排版主题（现代浅色 / 曜石深色 / GitHub / 羊皮纸 / 北欧冰蓝 / Typora 经典）与字体预设 |
 | 文件类型路由 | `src/modules/core-markdown/utils/coreFileKinds.ts` | 先查询 `moduleRegistry.matchFile()`，命中则交由拓展模块接管，否则识别为 `markdown` 或兜底为 `text` |
 | 设置与 DLC 管理 | `src/modules/core-markdown/components/SettingsModal.tsx` | 渲染默认设置页、动态挂载各拓展模块的设置区块，并提供「拓展模块 (DLC)」热开关管理页 |
@@ -75,6 +75,8 @@ flowchart LR
 ```text
 MarkdownVision/
 ├── README.md                                  # 项目介绍与文档导航
+├── AGENT.md                                   # 开发代理指南与日常交付规则
+├── AGENTS.md                                  # 代理自动发现入口
 ├── ARCHITECTURE.md                            # 本文档：模块架构、代码结构与拓展开发指南
 ├── CONTRIBUTING.md                            # 贡献指南与协作规范
 ├── CHANGELOG.md                               # 版本变更记录
@@ -313,8 +315,4 @@ export function initModules(): void {
    - 每个 DLC 维护自己的 `.css` 文件并由 DLC `index.ts` 导入；CSS 选择器应限定在该 DLC 自身的容器类名或 `data-*` 作用域下，避免影响常规 Markdown 正文排版。
 3. **优雅降级验证**：
    - 每次修改或新增 DLC 后，建议在 **设置 → 拓展模块 (DLC)** 中将其关闭测试一遍，确认关闭后核心 Markdown 功能与已打开标签页均无报错、可正常回退。
-4. **构建校验**：
-   - 提交前执行 TypeScript 类型检查与 Vite 打包验证：
-     ```bash
-     npm run build
-     ```
+4. **验收**：日常变更按 [AGENT.md](./AGENT.md) 交付，由用户运行 `update-exe.bat` 更新后验收；正式发版遵循 [docs/RELEASE.md](./docs/RELEASE.md)。
